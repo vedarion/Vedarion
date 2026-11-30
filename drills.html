@@ -190,6 +190,25 @@
   .qmodal-box { background: var(--cream); border-radius: 12px; max-width: 640px; width: 100%; padding: 16px 18px; }
   .qmodal-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; }
   .qmodal .optbtn { cursor: default; }
+  .qmodal-box.wide { max-width: 1080px; }
+  .pframe { aspect-ratio: 16 / 9; background: #FAF8F5; border-left: 4px solid var(--orange); padding: 26px 36px 20px 40px; display: flex; flex-direction: column; color: #1a1a1a; user-select: none; }
+  .pframe-top { display: flex; justify-content: space-between; align-items: baseline; }
+  .pframe-logo { font-family: Georgia, serif; font-size: 17px; letter-spacing: 1px; }
+  .pframe-logo .v { color: var(--orange); }
+  .pframe-ref { font-family: Georgia, serif; font-size: 13px; color: #8a8178; letter-spacing: 0.5px; }
+  .pframe-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 34px; margin-top: 20px; flex: 1; min-height: 0; }
+  .pframe-stim { font-family: Georgia, serif; font-size: 15.5px; line-height: 1.7; }
+  .pframe-stem { font-family: Georgia, serif; font-size: 15px; line-height: 1.55; font-weight: 600; margin-bottom: 12px; }
+  .pframe-opt { display: flex; gap: 14px; padding: 8px 6px; border-bottom: 1px solid #ECE6DD; font-size: 14px; line-height: 1.5; }
+  .pframe-opt:last-child { border-bottom: none; }
+  .pframe-opt .pl { font-family: Georgia, serif; color: var(--orange); font-size: 15px; min-width: 14px; }
+  .pframe-opt.correct { background: #EEF1E8; border-radius: 6px; }
+  .pframe-opt .tagend { margin-left: auto; font-size: 11px; color: var(--green); white-space: nowrap; align-self: center; }
+  .pframe .license-line { margin-top: 8px; }
+  .qmodal.shot { align-items: center; }
+  .qmodal.shot .qmodal-bar { display: none; }
+  .qmodal.shot .qmodal-box { padding: 0; border-radius: 0; background: transparent; }
+  .qmodal.shot .pframe { cursor: zoom-out; }
   .resultrow .rmeta { font-size: 12px; color: var(--ink-soft); }
   .verdict-good { color: var(--green); font-weight: 600; }
   .verdict-bad { color: var(--red); font-weight: 600; }
@@ -426,6 +445,7 @@
           <span style="display:flex; gap:8px;">
             <button class="btn-ink small" id="qmAddBtn">+ Add to drill</button>
             <button class="tool" id="qmAnswerBtn">Show answer</button>
+            <button class="tool" id="qmShotBtn">Screenshot view</button>
           </span>
           <button class="wsclose" id="qmCloseBtn">✕ close</button>
         </div>
@@ -778,9 +798,12 @@ function tgInit() {
   $('tgPassageSearchBtn').addEventListener('click', tgPassageSearch);
   $('tgPassageRef').addEventListener('keydown', e => { if (e.key === 'Enter') tgPassageSearch(); });
   $('tgCreateBtn').addEventListener('click', tgCreate);
-  $('qmCloseBtn').addEventListener('click', () => $('qModal').classList.add('hidden'));
+  $('qmCloseBtn').addEventListener('click', () => { $('qModal').classList.add('hidden'); $('qModal').classList.remove('shot'); });
   $('qModal').addEventListener('click', e => { if (e.target === $('qModal')) $('qModal').classList.add('hidden'); });
   $('qmAnswerBtn').addEventListener('click', tgToggleAnswer);
+  $('qmShotBtn').addEventListener('click', () => { if ($('qmBody').querySelector('.pframe')) $('qModal').classList.add('shot'); });
+  $('qmBody').addEventListener('click', () => $('qModal').classList.remove('shot'));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('qModal').classList.contains('shot')) $('qModal').classList.remove('shot'); });
   $('qmAddBtn').addEventListener('click', () => { if (T.viewing) { tgAdd(T.viewing); $('qModal').classList.add('hidden'); } });
   [...document.querySelectorAll('.tgmode-btn')].forEach(b =>
     b.addEventListener('click', () => tgSetMode(b.dataset.mode)));
@@ -976,6 +999,9 @@ function tgRenderPassages() {
 }
 
 function tgViewPassage(p) {
+  $('qModal').querySelector('.qmodal-box').classList.remove('wide');
+  $('qmShotBtn').classList.add('hidden');
+  $('qModal').classList.remove('shot');
   const body = $('qmBody');
   body.innerHTML = '';
   const sb = document.createElement('div');
@@ -1067,23 +1093,28 @@ function tgView(r) {
   $('qmAddBtn').onclick = () => { if (T.viewing) { tgAdd(T.viewing); $('qModal').classList.add('hidden'); } };
   const c = r.content || {};
   const opts = extractOptions(c);
+  const ref = tgRowIdentity(r).replace(/S(\d+)/, 'Section $1').replace(/Q(\d+)/, 'Question $1');
   const body = $('qmBody');
   body.innerHTML = '';
-  const sb = document.createElement('div');
-  sb.className = 'stimbox';
-  sb.innerHTML = '<div class="qident"><span>' + escapeHtml(tgRowIdentity(r).replace(/S(\d+)/, 'Section $1').replace(/Q(\d+)/, 'Question $1')) + '</span></div>'
-    + '<div class="stim">' + (c.stimulusText ?? '') + '</div>'
-    + '<div class="stem">' + (c.stemText ?? '') + '</div>'
+  $('qModal').querySelector('.qmodal-box').classList.add('wide');
+  $('qmShotBtn').classList.remove('hidden');
+  $('qModal').classList.remove('shot');
+  const f = document.createElement('div');
+  f.className = 'pframe';
+  f.innerHTML = '<div class="pframe-top"><div class="pframe-logo"><span class="v">V</span>EDARION</div>'
+    + '<div class="pframe-ref">' + escapeHtml(ref) + '</div></div>'
+    + '<div class="pframe-grid"><div class="pframe-stim">' + (c.stimulusText ?? '') + '</div>'
+    + '<div><div class="pframe-stem">' + (c.stemText ?? '') + '</div><div class="pframe-opts"></div></div></div>'
     + '<p class="license-line">Licensed to VEDARION</p>';
-  body.appendChild(sb);
+  const list = f.querySelector('.pframe-opts');
   opts.forEach(o => {
     const b = document.createElement('div');
-    b.className = 'optbtn readonly';
+    b.className = 'pframe-opt optbtn-lite';
     b.dataset.letter = o.letter;
-    b.style.marginBottom = '8px';
-    b.innerHTML = '<span class="letter">' + escapeHtml(o.letter) + '</span><span>' + o.text + '</span>';
-    body.appendChild(b);
+    b.innerHTML = '<span class="pl">' + escapeHtml(o.letter) + '</span><span>' + o.text + '</span>';
+    list.appendChild(b);
   });
+  body.appendChild(f);
   $('qModal').classList.remove('hidden');
 }
 
@@ -1092,7 +1123,7 @@ async function tgToggleAnswer() {
   const key = T.viewing.item_id;
   const body = $('qmBody');
   if (T.answerShown) {
-    body.querySelectorAll('.optbtn').forEach(b => { b.classList.remove('correct'); const t = b.querySelector('.tagend'); if (t) t.remove(); });
+    body.querySelectorAll('.optbtn, .pframe-opt').forEach(b => { b.classList.remove('correct'); const t = b.querySelector('.tagend'); if (t) t.remove(); });
     T.answerShown = false;
     $('qmAnswerBtn').textContent = 'Show answer';
     return;
@@ -1106,7 +1137,7 @@ async function tgToggleAnswer() {
   }
   const ca = T.answers[key];
   if (!ca) { $('qmAnswerBtn').textContent = 'Answer unavailable'; return; }
-  const b = body.querySelector('.optbtn[data-letter="' + CSS.escape(ca) + '"]');
+  const b = body.querySelector('.pframe-opt[data-letter="' + CSS.escape(ca) + '"], .optbtn[data-letter="' + CSS.escape(ca) + '"]');
   if (b) {
     b.classList.add('correct');
     const tag = document.createElement('span');
