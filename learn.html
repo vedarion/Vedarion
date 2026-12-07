@@ -95,6 +95,14 @@
         .lesson-item.locked-pattern .video-row:hover .play-tile { transform: none; }
         .lesson-item.locked-pattern .video-row .video-title { color: #948A7D; }
         /* Unbuilt row inside a live card */
+        /* PAID SUB-ROW: indented under its parent lesson; locked = not clickable, no hover */
+        .video-row.paid-row { padding-left: 46px; border-top: none; }
+        .video-row.paid-row.locked .lesson-check { border-color: #D5CCBF; background: transparent; }
+        .video-row.paid-row.locked { cursor: default; }
+        .video-row.paid-row.locked:hover { background: transparent; }
+        .video-row.paid-row.locked:hover .play-tile { transform: none; }
+        .video-row.paid-row.locked .video-title { color: #948A7D; }
+        .video-row.paid-row.locked .play-tile { background: #E7DFD3; color: #B5AA9B; }
         .video-row.unbuilt { cursor: default; }
         .video-row.unbuilt:hover { background: transparent; }
         .video-row.unbuilt .lesson-check { border-color: #D5CCBF; background: transparent; }
@@ -620,7 +628,8 @@
                                 <svg class="video-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
                             </a>
                             <!-- Paid row: no data-slug, so it doesn't count toward card mastery. Opens only for paid students and admins (vd_has_paid_access). -->
-                            <div class="video-row paid-row" data-href="question-types/principle/principle-application-example.html" style="cursor:default;">
+                            <div class="video-row paid-row locked" data-href="question-types/principle/principle-application-example.html" data-paid-slug="principle-application-example">
+                                <div class="lesson-check"><svg class="check-svg" width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2.5 6L5 8.5L9.5 3.5" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                                 <div class="play-tile"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
                                 <div class="video-body">
                                     <div class="video-title">Principle Application: Example</div>
@@ -1823,10 +1832,26 @@
                 if (!res.data.session) return;
                 var r = await vedarionAuth.rpc('vd_has_paid_access');
                 if (r.error || r.data !== true) return;
+                var userId = res.data.session.user.id;
+                var done = new Set();
+                try {
+                    var c = await vedarionAuth.from('lesson_completions').select('lesson_slug').eq('user_id', userId);
+                    (c.data || []).forEach(function (x) { done.add(x.lesson_slug); });
+                } catch (e) {}
                 rows.forEach(function (row) {
+                    row.classList.remove('locked');
                     row.style.cursor = 'pointer';
                     var lock = row.querySelector('.paid-lock'); if (lock) lock.remove();
-                    row.addEventListener('click', function () { window.location.href = row.dataset.href; });
+                    var slug = row.dataset.paidSlug;
+                    var check = row.querySelector('.lesson-check');
+                    if (slug && check && done.has(slug)) check.classList.add('completed');
+                    row.addEventListener('click', async function () {
+                        if (slug && check && !check.classList.contains('completed')) {
+                            check.classList.add('completed');
+                            try { await vedarionAuth.from('lesson_completions').upsert({ user_id: userId, lesson_slug: slug }); } catch (e) {}
+                        }
+                        window.location.href = row.dataset.href;
+                    });
                 });
             } catch (e) {}
         })();
