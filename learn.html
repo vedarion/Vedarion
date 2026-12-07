@@ -619,6 +619,14 @@
                                 </div>
                                 <svg class="video-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
                             </a>
+                            <!-- Paid row: no data-slug, so it doesn't count toward card mastery. Opens only for paid students and admins (vd_has_paid_access). -->
+                            <div class="video-row paid-row" data-href="question-types/principle/principle-application-example.html" style="cursor:default;">
+                                <div class="play-tile"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
+                                <div class="video-body">
+                                    <div class="video-title">Principle Application: Example</div>
+                                </div>
+                                <span class="paid-lock" title="Paid lesson" aria-label="Paid lesson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+                            </div>
                         </div>
                     </li>
 
@@ -1804,6 +1812,24 @@
             document.getElementById('signupLine').style.display = 'block';
         }
     })();
+    </script>
+    <script>
+        // Paid rows: clickable only when the database says this user has paid access.
+        (async function () {
+            try {
+                var rows = document.querySelectorAll('.paid-row[data-href]');
+                if (!rows.length) return;
+                var res = await vedarionAuth.auth.getSession();
+                if (!res.data.session) return;
+                var r = await vedarionAuth.rpc('vd_has_paid_access');
+                if (r.error || r.data !== true) return;
+                rows.forEach(function (row) {
+                    row.style.cursor = 'pointer';
+                    var lock = row.querySelector('.paid-lock'); if (lock) lock.remove();
+                    row.addEventListener('click', function () { window.location.href = row.dataset.href; });
+                });
+            } catch (e) {}
+        })();
     </script>
 </body>
 </html>
