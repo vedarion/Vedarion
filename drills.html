@@ -845,6 +845,10 @@ function tgRowIdentity(r) {
   return ptLabel(r.module_id) + ' · S' + (sec ?? '?') + ' · Q' + (r.item_position ?? '?');
 }
 
+/* Drills use PrepTest 100 and later only (older PTs repeat questions). */
+const isNewPT = m => /^LSAC\d+$/.test(m || '') && parseInt(m.slice(4), 10) >= 100;
+const OLD_PT_MSG = '<p class="sub">Only PrepTest 100 and later are used for drills.</p>';
+
 async function tgSearch() {
   const box = $('tgResults');
   const ref = $('tgRef').value.trim();
@@ -856,6 +860,7 @@ async function tgSearch() {
       const p = tgParseRef(ref);
       if (!p) { box.innerHTML = '<p class="sub">Could not read that, try the form "PT 101 S2 Q13".</p>'; return; }
       const modId = 'LSAC' + p.pt;
+      if (!isNewPT(modId)) { box.innerHTML = OLD_PT_MSG; return; }
       const { data } = await db.from('lsac_items')
         .select('module_id, item_id, item_position, content')
         .eq('module_id', modId).eq('item_position', p.q);
@@ -872,7 +877,7 @@ async function tgSearch() {
         const { data: chunk } = await db.from('lsac_items')
           .select('module_id, item_id, item_position, content')
           .in('item_id', ids.slice(i, i + 150));
-        rows.push(...(chunk || []));
+        rows.push(...(chunk || []).filter(r => isNewPT(r.module_id)));
       }
       rows.sort((a, b) => {
         if (a.module_id !== b.module_id) return a.module_id < b.module_id ? -1 : 1;
@@ -916,6 +921,7 @@ async function tgPassageSearch() {
     const secVal = $('tgSection').value;
     wantSection = secVal ? parseInt(secVal) : null;
   }
+  if (!isNewPT(modId)) { box.innerHTML = OLD_PT_MSG; return; }
   box.innerHTML = '<p class="sub">Finding passages…</p>';
   $('tgPassageCount').textContent = '';
   P = { passages: [], byGroup: {} };
