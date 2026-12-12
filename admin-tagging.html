@@ -145,6 +145,8 @@
 
     <div class="toolrow">
       <select id="moduleSelect"><option>Loading modules…</option></select>
+      <select id="reviewSelect" title="Review the auto-tagger's picks for one question type"><option value="">Review auto-tags…</option></select>
+      <a id="exitReview" class="hint hidden" href="admin-tagging.html">← Back to modules</a>
       <span id="secTypeButtons" class="chips hidden" style="align-items:center;">
         <span class="hint" id="secTypeLabel">This section is:</span>
         <button type="button" class="chip" data-type="LR">LR</button>
@@ -199,6 +201,10 @@ let allModuleItems = [];    // all items of the current module, in section/posit
 let tagsByItem = {};        // item_id -> Set(tag_value_id)
 let idx = 0;                // index into allModuleItems, navigation is NEVER filtered
 let selected = {};          // dimension_id -> Set(tag_value_id)
+// Review mode: admin-tagging.html?review=Must%20Be%20False walks the auto-tagger's untagged picks for that type,
+// with the predicted type pre-selected. Enter = confirm, click another type to correct.
+const REVIEW = new URLSearchParams(location.search).get('review');
+let reviewValueId = null;
 
 // ---------- AUTH ----------
 
@@ -230,7 +236,8 @@ async function verifyAdmin() {
   $('authView').classList.add('hidden');
   $('tagView').classList.remove('hidden');
   await loadDimensions();
-  await loadModules();
+  loadReviewPicker();
+  if (REVIEW) await loadReview(REVIEW); else await loadModules();
   updateGlobalCounter();
 }
 
@@ -312,6 +319,55 @@ async function loadModule(moduleId) {
   renderItem();
 }
 
+async function loadReviewPicker() {
+  const sel = $('reviewSelect');
+  const { data, error } = await db.rpc('vd_review_counts');
+  if (error || !data) return;
+  data.forEach(r => {
+    const o = document.createElement('option');
+    o.value = r.pred;
+    o.textContent = `${r.pred === 'UNSURE' ? 'Unsure (tagger had no guess)' : r.pred} (${r.n})`;
+    sel.appendChild(o);
+  });
+  if (REVIEW) sel.value = REVIEW;
+}
+$('reviewSelect').addEventListener('change', e => {
+  if (e.target.value) location.href = 'admin-tagging.html?review=' + encodeURIComponent(e.target.value);
+});
+
+async function loadReview(type) {
+  $('moduleSelect').classList.add('hidden');
+  $('exitReview').classList.remove('hidden');
+  $('advanceSelect').value = 'order';
+  $('itemBox').innerHTML = '<p class="sub">Loading review queue…</p>';
+  const qt = questionTypeDim();
+  reviewValueId = qt ? (qt.values.find(v => v.value === type) || {}).id : null;
+  const { data: rows, error } = await db.rpc('vd_review_queue', { p_type: type });
+  if (error) { $('itemBox').innerHTML = `<p class="sub">Load failed: ${escapeHtml(error.message)}</p>`; return; }
+  if (!rows || !rows.length) { $('itemBox').innerHTML = `<p class="sub">Nothing left to review for ${escapeHtml(type)}.</p>`; return; }
+  const items = [];
+  for (let i = 0; i < rows.length; i += 100) {
+    const chunk = rows.slice(i, i + 100);
+    const { data } = await db.from('lsac_items').select('module_id, item_id, item_position, content')
+      .in('item_id', chunk.map(r => r.item_id));
+    for (const r of chunk) {
+      const hit = (data || []).find(d => d.item_id === r.item_id && d.module_id === r.module_id)
+               || (data || []).find(d => d.item_id === r.item_id);
+      if (hit) items.push({ ...hit, _label: `PT ${r.pt} · S${r.sec} · Q${r.q}` });
+    }
+  }
+  allModuleItems = items;
+  tagsByItem = {};
+  const ids = items.map(i => i.item_id);
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data: tags } = await db.from('item_tags').select('item_id, tag_value_id').in('item_id', ids.slice(i, i + 200));
+    (tags || []).forEach(t => { (tagsByItem[t.item_id] ||= new Set()).add(t.tag_value_id); });
+  }
+  sectionLabels = {};
+  idx = 0;
+  renderItem();
+}
+
 function sectionOf(item) {
   return Number(item.content?._vd?.sectionOrder ?? 1);
 }
@@ -327,7 +383,7 @@ async function loadSectionLabels(moduleId) {
 
 function updateSecTypeButtons() {
   const bar = $('secTypeButtons');
-  if (!allModuleItems.length) { bar.classList.add('hidden'); return; }
+  if (!allModuleItems.length || REVIEW) { bar.classList.add('hidden'); return; }
   bar.classList.remove('hidden');
   const sec = sectionOf(allModuleItems[idx]);
   $('secTypeLabel').textContent = `Section ${sec} is:`;
@@ -384,7 +440,7 @@ function buildSidebar() {
   const sb = $('sidebar');
   sb.innerHTML = '';
   if (!allModuleItems.length) return;
-  const multiSec = new Set(allModuleItems.map(sectionOf)).size > 1;
+  const multiSec = !REVIEW && new Set(allModuleItems.map(sectionOf)).size > 1;
   let lastSec = null;
   allModuleItems.forEach((it, i) => {
     const s = sectionOf(it);
@@ -403,7 +459,7 @@ function buildSidebar() {
 
     const dot = document.createElement('span'); dot.className = 'sdot';
     const num = document.createElement('span'); num.className = 'snum';
-    num.textContent = it.item_position ?? (i + 1);
+    num.textContent = it._label || (it.item_position ?? (i + 1));
     const tags = document.createElement('span'); tags.className = 'stags';
     tags.textContent = tagged ? (tagNamesFor(it.item_id) || 'tagged') : 'untagged';
 
@@ -453,7 +509,7 @@ function renderItem() {
   const c = it.content || {};
   const opts = extractOptions(c);
 
-  let html = `<div class="itemmeta">Item ${escapeHtml(it.item_id)} · section ${sectionOf(it)}${sectionLabels[sectionOf(it)] ? ' · ' + sectionLabels[sectionOf(it)] : ''} · position ${it.item_position ?? '-'} · ${isTagged(it.item_id) ? 'tagged' : 'untagged'}</div>`;
+  let html = `<div class="itemmeta">${it._label ? '<b>Review: ' + escapeHtml(REVIEW) + '</b> · ' + escapeHtml(it._label) + ' · ' : ''}Item ${escapeHtml(it.item_id)} · section ${sectionOf(it)}${sectionLabels[sectionOf(it)] ? ' · ' + sectionLabels[sectionOf(it)] : ''} · position ${it.item_position ?? '-'} · ${isTagged(it.item_id) ? 'tagged' : 'untagged'}</div>`;
 
   const stim = renderContentValue(c.stimulusText);
   const stem = renderContentValue(c.stemText);
@@ -476,6 +532,8 @@ function renderItem() {
   dimensions.forEach(d => {
     selected[d.id] = new Set(d.values.filter(v => existing.has(v.id)).map(v => v.id));
   });
+  const qtd = questionTypeDim();
+  if (REVIEW && reviewValueId && qtd && !selected[qtd.id].size) selected[qtd.id] = new Set([reviewValueId]);
   buildSidebar();
   renderDimensions();
   updateSecTypeButtons();
